@@ -50,7 +50,7 @@ class Pcntl implements Iface
 					pcntl_waitpid( $pid, $status );
 				}
 
-				exit( 0 );
+				exit( 128 + $signo ); // tasks have been aborted, use the shell convention for termination by signal
 			};
 
 			if( pcntl_signal( SIGTERM, $handler ) === false ) {
@@ -79,7 +79,7 @@ class Pcntl implements Iface
 		if( php_sapi_name() === 'cli' && $this->max > 0
 			&& function_exists( 'pcntl_fork' ) && function_exists( 'pcntl_wait' )
 			&& function_exists( 'pcntl_signal' ) && function_exists( 'pcntl_waitpid' )
-			&& function_exists( 'pcntl_setpriority' )
+			&& function_exists( 'pcntl_setpriority' ) && function_exists( 'pcntl_wifexited' )
 		) {
 			return true;
 		}
@@ -129,8 +129,26 @@ class Pcntl implements Iface
 	 */
 	public function wait() : Iface
 	{
-		while( !empty( $this->list ) ) {
-			$this->waitOne();
+		$error = null;
+
+		while( !empty( $this->list ) )
+		{
+			$num = count( $this->list );
+
+			try {
+				$this->waitOne();
+			} catch( Exception $e ) {
+				// wait for all remaining tasks before reporting the error unless waiting itself failed
+				if( count( $this->list ) === $num ) {
+					throw $e;
+				}
+
+				$error = $error ?: $e;
+			}
+		}
+
+		if( $error ) {
+			throw $error;
 		}
 
 		return $this;
@@ -199,8 +217,25 @@ class Pcntl implements Iface
 		list( $fcn, $data, $restart ) = $this->list[$pid];
 		unset( $this->list[$pid] );
 
-		if( $status > 0 && $restart !== false ) {
-			$this->start( $fcn, $data, false );
+		if( pcntl_wifexited( $status ) && pcntl_wexitstatus( $status ) === 0 ) {
+			return;
 		}
+
+		if( $restart !== false )
+		{
+			$this->start( $fcn, $data, false );
+			return;
+		}
+
+		if( pcntl_wifsignaled( $status ) ) {
+			$msg = sprintf( 'Child process %1$d was terminated by signal %2$d', $pid, pcntl_wtermsig( $status ) );
+		} elseif( pcntl_wifexited( $status ) ) {
+			$msg = sprintf( 'Child process %1$d exited with status %2$d', $pid, pcntl_wexitstatus( $status ) );
+		} else {
+			$msg = sprintf( 'Child process %1$d failed with raw status %2$d', $pid, $status );
+		}
+
+		error_log( $msg );
+		throw new Exception( $msg );
 	}
 }
