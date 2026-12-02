@@ -57,6 +57,99 @@ class PcntlTest extends \PHPUnit\Framework\TestCase
 	}
 
 
+	public function testWaitError()
+	{
+		$object = new \Aimeos\Base\Process\Pcntl();
+		$fcn = function() { exit( 1 ); };
+
+		$this->expectException( \Aimeos\Base\Process\Exception::class );
+		$this->expectExceptionMessageMatches( '/exited with status 1/' );
+
+		$this->silent( fn() => $object->start( $fcn, [] )->wait() );
+	}
+
+
+	public function testWaitErrorRestart()
+	{
+		$file = tempnam( sys_get_temp_dir(), 'pcntl' );
+		$object = new \Aimeos\Base\Process\Pcntl();
+		$fcn = function() use ( $file ) { file_put_contents( $file, 'x', FILE_APPEND ); exit( 1 ); };
+
+		try
+		{
+			$this->silent( fn() => $object->start( $fcn, [], true )->wait() );
+			$this->fail( 'Exception expected' );
+		}
+		catch( \Aimeos\Base\Process\Exception $e )
+		{
+			$this->assertEquals( 'xx', file_get_contents( $file ) );
+		}
+		finally
+		{
+			unlink( $file );
+		}
+	}
+
+
+	public function testWaitSignal()
+	{
+		$object = new \Aimeos\Base\Process\Pcntl();
+		$fcn = function() { posix_kill( posix_getpid(), SIGKILL ); };
+
+		$this->expectException( \Aimeos\Base\Process\Exception::class );
+		$this->expectExceptionMessageMatches( '/terminated by signal 9/' );
+
+		$this->silent( fn() => $object->start( $fcn, [] )->wait() );
+	}
+
+
+	public function testSigterm()
+	{
+		$object = new \Aimeos\Base\Process\Pcntl();
+		$fcn = function() { posix_kill( posix_getpid(), SIGTERM ); pcntl_signal_dispatch(); };
+
+		$this->expectException( \Aimeos\Base\Process\Exception::class );
+		$this->expectExceptionMessageMatches( '/exited with status 143/' );
+
+		$this->silent( fn() => $object->start( $fcn, [] )->wait() );
+	}
+
+
+	public function testWaitWaitsForAll()
+	{
+		$file = tempnam( sys_get_temp_dir(), 'pcntl' );
+		$object = new \Aimeos\Base\Process\Pcntl( 2 );
+
+		try
+		{
+			$this->silent( fn() => $object->start( function() { exit( 1 ); }, [] )
+				->start( function() use ( $file ) { usleep( 200000 ); file_put_contents( $file, 'done' ); }, [] )
+				->wait() );
+			$this->fail( 'Exception expected' );
+		}
+		catch( \Aimeos\Base\Process\Exception $e )
+		{
+			$this->assertEquals( 'done', file_get_contents( $file ) );
+		}
+		finally
+		{
+			unlink( $file );
+		}
+	}
+
+
+	protected function silent( \Closure $fcn )
+	{
+		$log = ini_set( 'error_log', '/dev/null' );
+
+		try {
+			return $fcn();
+		} finally {
+			ini_set( 'error_log', $log );
+		}
+	}
+
+
 	protected function access( $name )
 	{
 		$class = new \ReflectionClass( \Aimeos\Base\Process\Pcntl::class );
