@@ -170,6 +170,15 @@ class StandardTest extends \PHPUnit\Framework\TestCase
 	}
 
 
+	public function testTransformJsEntity()
+	{
+		$enc = $this->object->transform();
+
+		$this->assertEquals( '&amp;#96;+alert(1)+&amp;#96;', $enc->js( '&#96;+alert(1)+&#96;' ) );
+		$this->assertEquals( '$&amp;#123;alert(1)}', $enc->js( '$&#123;alert(1)}' ) );
+	}
+
+
 	public function testTransformJsArray()
 	{
 		$enc = $this->object->transform();
