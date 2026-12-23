@@ -52,7 +52,7 @@ interface Iface extends \Aimeos\Base\View\Helper\Iface
 
 	/**
 	 * Escapes strings for JS strings.
-	 * All strings values must be surrounded by ' (single quote)
+	 * All strings values must be surrounded by ` (backtick)
 	 *
 	 * @param mixed $value Unescaped string
 	 * @return string Escaped string for JS
